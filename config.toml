@@ -1,0 +1,42 @@
+# Defaults live in kitchen/config.py. Anything you set here overrides them.
+# `python -m kitchen init` writes your private ntfy topics to config.local.toml (do not share that file).
+
+[capture]
+# whisper_model = "base.en"      # lighter on CPU if the laptop struggles; "small.en" is more accurate
+# active_hours = "06:00-22:00"   # nothing is recorded outside this window
+# device = ""                    # microphone name or number; blank = Windows default
+
+[analysis]
+# backend = "auto"               # "claude", "ollama", or "auto" (Claude first, local once proven)
+# claude_audit_rate = 0.2        # auto mode: share of runs Claude still handles as a quality check
+# ollama_model = "qwen2.5:7b"
+# daily_cap = 3
+# notify_hours = "08:00-21:00"
+# retention_days = 7             # raw transcript text is deleted after this many days
+# extra_keywords = ["pediatrician", "soccer"]   # words that should always make a chunk worth a look
+
+[speakers]
+# Run `python -m kitchen enroll Sam` for each household member first.
+# guests = "silent"           # "silent" | "drop_guest_only" | "label"  (see README)
+# guest_cooldown_s = 1200     # how long to stay quiet after the last guest voice
+# match_threshold = 0.45      # `python -m kitchen voices` suggests values for your voices
+# reject_threshold = 0.25
+# visitor_phrases = true      # "nice to meet you" etc. also mark a visit
+
+[tv]
+# Add sources with commands rather than by hand, for example:
+#   python -m kitchen tv add roku 192.168.1.50
+#   python -m kitchen tv add shelly 192.168.1.60 --threshold 25
+#   python -m kitchen tv add homeassistant http://homeassistant.local:8123 --entity media_player.living_room_tv
+#   python -m kitchen tv add samsung 192.168.1.70
+#   python -m kitchen tv add command --cmd "adb -s 192.168.1.50:5555 shell dumpsys power" --on-regex "mWakefulness=Awake"
+# mode = "drop_unknown"   # "drop_unknown" | "flag_only" | "ignore"
+# combine = "any"         # TV is on if any (or "all") sources say so
+
+[commands]
+# Set these with commands rather than by hand:
+#   python -m kitchen wake set "okay house"     # your wake phrase: any word or phrase
+#   python -m kitchen device add "kitchen lights" homeassistant http://homeassistant.local:8123 --entity light.kitchen
+# who = "enrolled"          # only enrolled voices can command (do not change unless you understand the risk)
+# confirm = true            # send a confirmation to the speaker's phone
+# bias_whisper = false      # true nudges speech-to-text toward your wake phrase

@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Kitchen</title>
+<link rel="stylesheet" href="/app.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="top">
+  <div class="top-in">
+    <a class="brand" href="#/today" aria-label="Kitchen, home">
+      <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M4 11h16v2a7 7 0 0 1-7 7h-2a7 7 0 0 1-7-7zM8 7c0-1.5 1.5-1.5 1.5-3M12 7c0-1.5 1.5-1.5 1.5-3M16 7c0-1.5 1.5-1.5 1.5-3" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <span id="household">Kitchen</span>
+    </a>
+    <nav id="nav" aria-label="Sections"></nav>
+  </div>
+</header>
+<main id="main" tabindex="-1"></main>
+<footer class="foot"><div class="top-act" id="topact"></div></footer>
+<div id="toast" role="status" aria-live="polite"></div>
+<dialog id="dlg"><form method="dialog" id="dlgform"><h2 id="dlgtitle"></h2><p id="dlgtext"></p>
+<div class="row end"><button value="cancel" class="btn ghost">Cancel</button><button value="ok" class="btn danger" id="dlgok"></button></div></form></dialog>
+<script src="/app.js"></script>
+</body>
+</html>

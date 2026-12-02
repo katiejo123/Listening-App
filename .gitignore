@@ -1,0 +1,9 @@
+__pycache__/
+*.pyc
+.pytest_cache/
+config.local.toml
+*.db
+data/
+android/app/build/
+android/.gradle/
+android/local.properties
