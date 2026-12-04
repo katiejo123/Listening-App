@@ -6,21 +6,48 @@ $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $MyInvocation.MyCommand.Path
 Set-Location $root
 
-if (-not (Get-Command python -ErrorAction SilentlyContinue)) {
-    throw "Python 3.11 or newer is required. Install it from python.org and tick 'Add python.exe to PATH'."
+function Check($what) {
+    if ($LASTEXITCODE -ne 0) { throw "$what failed (see the messages above). Nothing was set up yet; fix that and run this again." }
 }
-python -c "import sys; assert sys.version_info >= (3,11), 'Need Python 3.11+'"
 
-python -m venv .venv
+# Find a Python the speech libraries support: 3.11, 3.12 or 3.13 (3.14 and newer don't have them yet).
+$base = $null
+foreach ($v in "3.13", "3.12", "3.11") {
+    if (Get-Command py -ErrorAction SilentlyContinue) {
+        $exe = & py "-$v" -c "import sys; print(sys.executable)" 2>$null
+        if ($LASTEXITCODE -eq 0 -and $exe) { $base = $exe.Trim(); break }
+    }
+}
+if (-not $base -and (Get-Command python -ErrorAction SilentlyContinue)) {
+    & python -c "import sys; assert (3,11) <= sys.version_info[:2] <= (3,13)" 2>$null
+    if ($LASTEXITCODE -eq 0) { $base = (& python -c "import sys; print(sys.executable)").Trim() }
+}
+if (-not $base) {
+    throw ("Kitchen needs Python 3.12 (3.11 or 3.13 also work). Newer versions such as 3.14 or 3.15 don't work yet. " +
+           "Install 3.12 by running:  winget install -e --id Python.Python.3.12   then close this window and run again. " +
+           "You can keep your newer Python installed; Kitchen will find 3.12 on its own.")
+}
+Write-Host "Using Python at $base"
+
+# Rebuild the private environment if an earlier attempt made it with the wrong Python.
 $py  = Join-Path $root ".venv\Scripts\python.exe"
 $pyw = Join-Path $root ".venv\Scripts\pythonw.exe"
+if (Test-Path $py) {
+    & $py -c "import sys; assert (3,11) <= sys.version_info[:2] <= (3,13)" 2>$null
+    if ($LASTEXITCODE -ne 0) { Write-Host "Replacing an environment made with the wrong Python..."; Remove-Item -Recurse -Force (Join-Path $root ".venv") }
+}
+if (-not (Test-Path $py)) { & $base -m venv .venv; Check "Creating the private Python environment" }
 & $py -m pip install --upgrade pip
 & $py -m pip install -r requirements.txt
+Check "Installing the required packages"
 
 & $py -m kitchen init
+Check "Initializing Kitchen"
 & $py -m kitchen setkey
 Write-Host "Downloading speech and embedding models (one time, a few hundred MB)..."
 & $py -m kitchen warmup
+Check "Downloading the speech models"
+Set-Content -Path (Join-Path $root ".venv\kitchen-ready") -Value "ok"
 
 function Register-Kitchen($name, $arguments, $triggers, $restart) {
     Unregister-ScheduledTask -TaskName $name -Confirm:$false -ErrorAction SilentlyContinue

@@ -1,7 +1,7 @@
 @echo off
 rem Double-click to open Kitchen. The first time, it sets everything up for you.
 cd /d "%~dp0"
-if not exist ".venv\Scripts\python.exe" (
+if not exist ".venv\kitchen-ready" (
   echo First time: setting up Kitchen. This takes a few minutes.
   powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0setup.ps1" -KeepAwake
   if errorlevel 1 (

@@ -110,7 +110,7 @@ the spot-checks and the fallback, so watch the accept rate for a few weeks first
 
 ## Setup (about 15 minutes)
 
-1. Install Python 3.11+ from python.org (tick "Add python.exe to PATH").
+1. Install Python 3.12 from python.org (tick "Add python.exe to PATH"), or run `winget install -e --id Python.Python.3.12`. Python 3.14 and newer do not work yet, but can stay installed alongside.
 2. Create an API key at console.anthropic.com, add a few dollars of credit, and set a monthly spend limit
    (expect cents per day). This replaces Claude Code login, so nothing ever expires.
 3. In PowerShell, in this folder:
