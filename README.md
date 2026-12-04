@@ -1,4 +1,7 @@
-# Kitchen assistant (Windows laptop + Android phone)
+# Kitchen
+
+**Easiest start on Windows:** double-click `Kitchen.bat` (first time it sets everything up, then opens the dashboard). `Kitchen-Demo.bat` shows it with sample data. Right-click either one > Send to > Desktop (create shortcut) for an icon.
+ assistant (Windows laptop + Android phone)
 
 Listens in the kitchen, keeps only text on the laptop, and sends you at most 3 useful suggestions a day:
 grocery items you ran out of, gift ideas, events and tickets, reminders and appointments, and fixes for
