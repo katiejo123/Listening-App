@@ -93,34 +93,31 @@ function Register-Kitchen($name, $arguments, $triggers, $restart) {
     Unregister-ScheduledTask -TaskName $name -Confirm:$false -ErrorAction SilentlyContinue
     $action = New-ScheduledTaskAction -Execute $pyw -Argument "-m kitchen $arguments" -WorkingDirectory $root
     $principal = New-ScheduledTaskPrincipal -UserId $env:USERNAME -LogonType Interactive -RunLevel Limited
-    $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries `
-        -StartWhenAvailable -ExecutionTimeLimit ([TimeSpan]::Zero) -MultipleInstances IgnoreNew
-    if ($restart) {
-        $settings.RestartCount = 999
-        $settings.RestartInterval = (New-TimeSpan -Minutes 1)
-    }
+    $opts = @{ AllowStartIfOnBatteries = $true; DontStopIfGoingOnBatteries = $true; StartWhenAvailable = $true
+               ExecutionTimeLimit = [TimeSpan]::Zero; MultipleInstances = "IgnoreNew" }
+    if ($restart) { $opts.RestartCount = 999; $opts.RestartInterval = (New-TimeSpan -Minutes 1) }  # must go in here, not be set afterwards
+    $settings = New-ScheduledTaskSettingsSet @opts
     Register-ScheduledTask -TaskName $name -Action $action -Trigger $triggers -Principal $principal -Settings $settings -ErrorAction Stop | Out-Null
 }
 
 if (-not $NoTasks) {
   Step "Setting up the background tasks"
   try {
-    $forever = New-TimeSpan -Days 9999
     # listener: starts at sign-in; the watchdog below restarts it if it ever stops
     Register-Kitchen "Kitchen Capture" "capture" (New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME) $true
     # analysis three times a day (the 3-per-day notification cap is enforced in code)
     $times = @("09:00","13:00","18:00") | ForEach-Object { New-ScheduledTaskTrigger -Daily -At $_ }
     Register-Kitchen "Kitchen Analyze" "analyze" $times $false
     # reminders you accepted + button taps from your phone, every 15 minutes
-    $rem = New-ScheduledTaskTrigger -Once -At (Get-Date) -RepetitionInterval (New-TimeSpan -Minutes 15) -RepetitionDuration $forever
+    $rem = New-ScheduledTaskTrigger -Once -At (Get-Date) -RepetitionInterval (New-TimeSpan -Minutes 15)
     Register-Kitchen "Kitchen Remind" "remind" $rem $false
     # weekly retraining of the local filter (it only switches on if it is good enough)
     Register-Kitchen "Kitchen Train" "train" (New-ScheduledTaskTrigger -Weekly -DaysOfWeek Sunday -At "03:00") $false
     # fridge photo as a safety net if no door sensor is wired up (does nothing until a camera is added and turned on)
-    $fr = New-ScheduledTaskTrigger -Once -At (Get-Date) -RepetitionInterval (New-TimeSpan -Hours 6) -RepetitionDuration $forever
+    $fr = New-ScheduledTaskTrigger -Once -At (Get-Date) -RepetitionInterval (New-TimeSpan -Hours 6)
     Register-Kitchen "Kitchen Fridge" "fridge scan" $fr $false
     # watchdog: every 5 minutes, restarts anything that stopped and tells your phone if listening stays off
-    $wd = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(2) -RepetitionInterval (New-TimeSpan -Minutes 5) -RepetitionDuration $forever
+    $wd = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(2) -RepetitionInterval (New-TimeSpan -Minutes 5)
     Register-Kitchen "Kitchen Watchdog" "watchdog" $wd $false
     # dashboard: always available on this laptop
     Register-Kitchen "Kitchen Dashboard" "ui" (New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME) $true
