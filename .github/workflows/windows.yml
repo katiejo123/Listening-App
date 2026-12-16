@@ -82,7 +82,9 @@ jobs:
         run: |
           $u = "$env:LOCALAPPDATA\Programs\Kitchen\unins000.exe"
           Start-Process $u -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES" -Wait
-          Start-Sleep -Seconds 5
+          # the uninstaller hands over to a copy of itself and returns early: wait for it to finish
+          for ($i = 0; $i -lt 60 -and (Test-Path $u); $i++) { Start-Sleep -Seconds 2 }
+          if (Test-Path $u) { throw "uninstall didn't finish" }
           $left = Get-ScheduledTask -TaskName "Kitchen *" -ErrorAction SilentlyContinue
           if ($left) { throw "scheduled tasks left behind: $($left.TaskName -join ', ')" }
 

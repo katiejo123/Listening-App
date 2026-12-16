@@ -47,7 +47,7 @@ Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -Fil
 Filename: "{app}\Kitchen.bat"; Description: "Open Kitchen now"; Flags: postinstall nowait skipifsilent shellexec
 
 [UninstallRun]
-Filename: "powershell.exe"; Parameters: "-NoProfile -Command ""Get-ScheduledTask -TaskName 'Kitchen *' -ErrorAction SilentlyContinue | ForEach-Object {{ Stop-ScheduledTask -InputObject $_ -ErrorAction SilentlyContinue; Unregister-ScheduledTask -InputObject $_ -Confirm:$false }}; Get-Process python,pythonw -ErrorAction SilentlyContinue | Where-Object {{ $_.Path -like '{app}\*' }} | Stop-Process -Force"""; Flags: runhidden waituntilterminated; RunOnceId: "RemoveKitchenTasks"
+Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\scripts\remove-tasks.ps1"""; Flags: runhidden waituntilterminated; RunOnceId: "RemoveKitchenTasks"
 
 [UninstallDelete]
 ; Kitchen's own Python and parts. Your lists, recipes and what it learned stay in %LOCALAPPDATA%\KitchenAssistant.
