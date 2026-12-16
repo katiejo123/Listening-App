@@ -17,6 +17,11 @@ if ($env:KITCHEN_UNATTENDED -eq "1") { $Unattended = $true }
 $root = Split-Path -Parent $MyInvocation.MyCommand.Path
 Set-Location $root
 
+# Keep a copy of everything this window shows, for troubleshooting: %LOCALAPPDATA%\KitchenAssistant\setup.log
+$logDir = Join-Path $env:LOCALAPPDATA "KitchenAssistant"
+New-Item -ItemType Directory -Force -Path $logDir | Out-Null
+try { Start-Transcript -Path (Join-Path $logDir "setup.log") -Force | Out-Null } catch { }
+
 function Step($text) { Write-Host ""; Write-Host "== $text" -ForegroundColor Cyan }
 function Check($what) {
     if ($LASTEXITCODE -ne 0) { throw "$what failed (see the messages above). Run setup again once that's fixed; it picks up where it stopped." }
@@ -98,7 +103,8 @@ function Register-Kitchen($name, $arguments, $triggers, $restart) {
 }
 
 if (-not $NoTasks) {
-    Step "Setting up the background tasks"
+  Step "Setting up the background tasks"
+  try {
     $forever = New-TimeSpan -Days 9999
     # listener: starts at sign-in; the watchdog below restarts it if it ever stops
     Register-Kitchen "Kitchen Capture" "capture" (New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME) $true
@@ -142,6 +148,11 @@ if (-not $NoTasks) {
 
     Start-ScheduledTask -TaskName "Kitchen Capture"
     Start-ScheduledTask -TaskName "Kitchen Dashboard"
+  } catch {
+    Write-Host ""
+    Write-Host "Couldn't set up the background tasks: $($_.Exception.Message)" -ForegroundColor Yellow
+    Write-Host "Kitchen is installed, but it won't start by itself. The Health page shows this too; send setup.log for a fix."
+  }
 }
 
 Step "Checking everything works"

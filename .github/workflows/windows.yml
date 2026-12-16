@@ -50,6 +50,12 @@ jobs:
           Write-Host "installer exit code: $($p.ExitCode)"
           if ($p.ExitCode -ne 0) { throw "installer failed" }
 
+      - name: Show the setup log
+        if: always()
+        run: |
+          Get-Content "$env:LOCALAPPDATA\KitchenAssistant\setup.log" -ErrorAction SilentlyContinue
+          Get-ScheduledTask -ErrorAction SilentlyContinue | Where-Object TaskName -like "Kitchen*" | Format-Table TaskName, State
+
       - name: Health check of the installed copy
         run: |
           $app = "$env:LOCALAPPDATA\Programs\Kitchen"
@@ -80,14 +86,19 @@ jobs:
           $left = Get-ScheduledTask -TaskName "Kitchen *" -ErrorAction SilentlyContinue
           if ($left) { throw "scheduled tasks left behind: $($left.TaskName -join ', ')" }
 
+      - name: Collect the logs
+        if: always()
+        run: |
+          New-Item -ItemType Directory -Force logs | Out-Null
+          Copy-Item "$env:RUNNER_TEMP\install.log", "$env:LOCALAPPDATA\KitchenAssistant\setup.log", "$env:LOCALAPPDATA\KitchenAssistant\kitchen.log" logs -ErrorAction SilentlyContinue
+          $global:LASTEXITCODE = 0
+
       - name: Keep the logs
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: install-logs
-          path: |
-            ${{ runner.temp }}\install.log
-            ~\AppData\Local\KitchenAssistant\kitchen.log
+          path: logs
           if-no-files-found: ignore
 
       - uses: actions/upload-artifact@v4
