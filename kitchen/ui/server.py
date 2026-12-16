@@ -217,6 +217,8 @@ def dispatch(cfg, con, method, route, q, b):
     if method == "GET":
         if head == "status":
             return api.status(cfg, con)
+        if head == "health":
+            return api.health_get(cfg, con)
         if head == "timeline":
             return api.timeline(cfg, con, q.get("day"))
         if head == "suggestions":
@@ -363,6 +365,10 @@ def dispatch(cfg, con, method, route, q, b):
             return api.privacy_delete(cfg, con, b.get("what", ""), b.get("confirm") is True)
         if head == "restart":
             return api.restart_listener()
+        if head == "health":
+            return api.health_run(cfg, con, bool(b.get("deep")))
+        if head == "setkey":
+            return api.set_key(cfg, b.get("key", ""))
     raise api.ApiError("not found", 404)
 
 

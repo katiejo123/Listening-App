@@ -7,3 +7,7 @@ data/
 android/app/build/
 android/.gradle/
 android/local.properties
+.venv/
+.tools/
+dist/
+installer/bin/

@@ -74,7 +74,7 @@ applyTheme();
 /* ------------------------------------------------------------------ router */
 const PAGES = [
   ["today", "Today"], ["suggestions", "Suggestions"], ["lists", "Lists"], ["shop", "Shop"], ["recipes", "Recipes"], ["fridge", "Fridge"], ["people", "People"],
-  ["devices", "Devices"], ["phone", "Phone"], ["google", "Google"], ["learning", "Learning"], ["settings", "Settings"], ["activity", "Activity"],
+  ["devices", "Devices"], ["phone", "Phone"], ["google", "Google"], ["learning", "Learning"], ["settings", "Settings"], ["health", "Health"], ["activity", "Activity"],
 ];
 let status = null, token = 0, timer = null;
 
@@ -233,7 +233,7 @@ VIEWS.today = async () => {
   const st = status, t = st.today;
   let word, line, dot = "";
   const startAt = st.hours.split("-")[0];
-  if (!st.alive) { word = "Offline."; dot = "off"; line = "The listener isn't running. It starts by itself when you sign in to Windows. Run the setup script again if it doesn't."; }
+  if (!st.alive) { word = "Offline."; dot = "off"; line = "The listener isn't running. The Health page says why and has a Restart button. It also restarts by itself within a few minutes."; }
   else if (st.reason === "paused") { word = "Paused."; dot = "warn"; line = st.paused_until === "indefinite" ? "It stays paused until you resume it." : `Paused until ${time(st.paused_until)}.`; }
   else if (st.reason === "hours") { word = "Resting."; dot = "off"; line = `Listening hours are ${st.hours.replace("-", " to ")}. It wakes up at ${startAt}.`; }
   else if (st.guest_until) { word = "Listening."; line = `Guests are around, so nothing is kept until ${time(st.guest_until)}.`; }
@@ -253,7 +253,10 @@ VIEWS.today = async () => {
   const waiting = h("section", {}, h("h2", {}, "Waiting for you"),
     h("p", { class: "sub" }, "The same suggestions were sent to your phone. Answering here works too."),
     open.length ? h("div", {}, ...open.map(s => sugRow(s, route))) : emptyBox("Nothing waiting.", "New ideas show up here and on your phone, never more than " + t.cap + " a day."));
-  return { nodes: [hero, h("hr", { class: "rule" }), strip, facts, waiting], poll: 20000 };
+  const hp = st.health || {};
+  const healthNote = hp.fail ? h("a", { class: "health-banner", href: "#/health" }, h("b", {}, hp.fail === 1 ? "Something needs fixing. " : `${hp.fail} things need fixing. `), hp.first ? hp.first + " " : "", h("span", { class: "go" }, "Open Health"))
+    : !st.alive ? h("a", { class: "health-banner", href: "#/health" }, h("b", {}, "Listening is off. "), h("span", { class: "go" }, "See why on the Health page")) : null;
+  return { nodes: [healthNote, hero, h("hr", { class: "rule" }), strip, facts, waiting], poll: 20000 };
 };
 
 /* ------------------------------------------------------------------ Suggestions */
@@ -781,6 +784,54 @@ VIEWS.settings = async () => {
       drow("Voice profiles", "Everyone will be treated as a guest until you record again.", "Delete voices", del("voices", "Delete all voice profiles?", "Everyone becomes a guest until voices are recorded again.", "Delete voices")),
       drow("What it learned", "The examples and the local filter. It starts learning from scratch.", "Delete learning", del("learning", "Delete what it learned?", "Claude does the thinking again until the local filter has been retrained.", "Delete learning")),
       drow("Suggestion history", "Past suggestions, reminders and the activity log.", "Delete history", del("history", "Delete suggestion history?", "Lists you already accepted stay. This can't be undone.", "Delete history")))] };
+};
+
+/* ------------------------------------------------------------------ Health */
+const HSTATE = { ok: ["Working", "ok"], warn: ["Worth a look", "warn"], fail: ["Needs fixing", "fail"], skip: ["Not set up", "skip"] };
+let healthRunning = false;
+VIEWS.health = async () => {
+  const rep = await api("health");
+  const counts = { ok: 0, warn: 0, fail: 0, skip: 0 };
+  rep.results.forEach(r => counts[r.status]++);
+  const headline = rep.overall === "fail" ? "Something needs fixing." : rep.overall === "warn" ? "Working, mostly." : "All good.";
+  const lede = rep.overall === "fail" ? "Each problem below says what to do. Fix the top one first, then check again."
+    : rep.overall === "warn" ? "Everything important works. The items marked \u201cworth a look\u201d explain what's off."
+    : "Every part of Kitchen is working.";
+  const run = async (deep, btn) => {
+    if (healthRunning) return; healthRunning = true; btn.disabled = true; btn.textContent = deep ? "Checking (about 10 seconds)..." : "Checking...";
+    try { await api("health", "POST", { deep }); toast("Checked"); route(); } catch (e) { toast(e.message); btn.disabled = false; } finally { healthRunning = false; }
+  };
+  const quickBtn = h("button", { class: "btn ghost", onclick: e => run(false, e.target) }, "Check again");
+  const fullBtn = h("button", { class: "btn", onclick: e => run(true, e.target) }, "Full check, with microphone test");
+  const action = r => {
+    if (r.action === "restart") return h("button", { class: "btn sm", style: "margin-top:10px", disabled: status.demo, onclick: async e => { e.target.disabled = true; try { await api("restart", "POST", {}); toast("Restarting. Give it about a minute."); setTimeout(route, 45000); } catch (err) { toast(err.message); e.target.disabled = false; } } }, "Restart listening");
+    if (r.action === "setkey") {
+      const inp = h("input", { type: "password", id: "apikey", autocomplete: "off", placeholder: "sk-ant-...", "aria-label": "Anthropic API key", style: "max-width:22rem" });
+      const msg = h("div", { "aria-live": "polite" });
+      return h("form", { class: "row", style: "gap:10px;margin-top:10px", onsubmit: async e => {
+        e.preventDefault();
+        try { const k = await api("setkey", "POST", { key: inp.value }); inp.value = ""; msg.replaceChildren(h("p", { class: k.status === "ok" ? "ok" : "err" }, k.detail)); if (k.status === "ok") setTimeout(route, 1500); }
+        catch (err) { msg.replaceChildren(h("p", { class: "err" }, err.message)); }
+      } }, inp, h("button", { class: "btn sm", disabled: status.demo }, "Save key"), msg);
+    }
+    return null;
+  };
+  const order = { fail: 0, warn: 1, ok: 2, skip: 3 };
+  const rows = [...rep.results].sort((a, b) => order[a.status] - order[b.status]).map(r => h("div", { class: "hc s-" + r.status },
+    h("span", { class: "hdot " + r.status, role: "img", "aria-label": HSTATE[r.status][0] }),
+    h("div", {}, h("div", { class: "row", style: "gap:10px;justify-content:space-between" }, h("b", {}, r.name), h("span", { class: "hstate " + r.status }, HSTATE[r.status][0])),
+      h("p", { class: "hd" }, r.detail),
+      r.fix && (r.status === "fail" || r.status === "warn") ? h("p", { class: "hfix" }, h("b", {}, "What to do: "), r.fix) : null,
+      r.status === "fail" || r.status === "warn" ? action(r) : null)));
+  return { nodes: [
+    h("h1", { class: "page-h" }, headline),
+    h("p", { class: "lede" }, lede, " ", h("span", { style: "white-space:nowrap" }, "Last checked " + ago(rep.t) + (rep.deep ? ", including the microphone." : "."))),
+    h("div", { class: "row", style: "gap:10px;margin-bottom:28px" }, fullBtn, quickBtn),
+    h("p", { class: "sub", style: "margin-bottom:14px" }, `${counts.ok} working` + (counts.fail ? `, ${counts.fail} need fixing` : "") + (counts.warn ? `, ${counts.warn} worth a look` : "") + (counts.skip ? `, ${counts.skip} not set up` : "") + "."),
+    h("div", { class: "hlist" }, ...rows),
+    h("section", {}, h("h2", {}, "Looking after itself"),
+      h("p", { class: "sub" }, "Every 5 minutes a watchdog runs these checks. If listening stops during listening hours, it restarts it. If it's still off 10 minutes later, your phone gets one \u201cKitchen stopped listening\u201d message, and another when it's back. These don't count toward your 3 suggestions a day."),
+      h("p", { class: "sub" }, "The full check also listens to the microphone for 2 seconds (nothing is kept) and asks Anthropic whether your key works."))] };
 };
 
 /* ------------------------------------------------------------------ Activity */

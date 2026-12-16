@@ -1,7 +1,10 @@
-# Kitchen
+# Kitchen assistant (Windows laptop + Android phone)
 
-**Easiest start on Windows:** double-click `Kitchen.bat` (first time it sets everything up, then opens the dashboard). `Kitchen-Demo.bat` shows it with sample data. Right-click either one > Send to > Desktop (create shortcut) for an icon.
- assistant (Windows laptop + Android phone)
+**Install on Windows:** download **KitchenSetup.exe** from
+https://github.com/katiejo123/Listening-App/releases/tag/laptop and double-click it. It brings its own Python, so
+whatever Python you already have (or don't) doesn't matter. Windows may say it "protected your PC" because the
+installer isn't signed: click **More info**, then **Run anyway**. Afterwards, open **Kitchen** from the desktop
+icon and check its **Health** page.
 
 Listens in the kitchen, keeps only text on the laptop, and sends you at most 3 useful suggestions a day:
 grocery items you ran out of, gift ideas, events and tickets, reminders and appointments, and fixes for
@@ -110,21 +113,41 @@ the spot-checks and the fallback, so watch the accept rate for a few weeks first
 
 ## Setup (about 15 minutes)
 
-1. Install Python 3.12 from python.org (tick "Add python.exe to PATH"), or run `winget install -e --id Python.Python.3.12`. Python 3.14 and newer do not work yet, but can stay installed alongside.
-2. Create an API key at console.anthropic.com, add a few dollars of credit, and set a monthly spend limit
+1. Create an API key at console.anthropic.com, add a few dollars of credit, and set a monthly spend limit
    (expect cents per day). This replaces Claude Code login, so nothing ever expires.
-3. In PowerShell, in this folder:
-   `powershell -ExecutionPolicy Bypass -File .\setup.ps1 -KeepAwake`
-   It installs everything, asks for your API key once (stored in Windows Credential Manager), downloads the
-   models, creates the scheduled tasks, and starts listening. `-KeepAwake` stops sleep while plugged in.
-4. On your phone, install **ntfy** and subscribe to the topic that setup prints.
-5. Windows Settings > Privacy > Microphone: allow desktop apps. Fill in `household.md`.
-6. Enroll each person (see "Who is talking" above), and subscribe each person's phone to the topic it prints.
-7. Test without talking: `.\.venv\Scripts\python.exe -m kitchen say "we're out of oat milk"` then
+2. Run **KitchenSetup.exe** (link at the top). A setup window opens and, on its own:
+   gets a private copy of Python 3.12 (kept inside Kitchen's folder; your own Python is never used or changed),
+   installs Kitchen's parts from a pinned list (`requirements-windows.lock`), asks for your API key once
+   (press Enter to skip and add it later on the Health page), downloads the speech models, creates the
+   background tasks, stops the laptop sleeping while plugged in, and runs a health check.
+   No admin rights are needed. If you unzipped the project instead, double-click `Kitchen.bat`, which does the same.
+3. Windows Settings > Privacy > Microphone: let desktop apps use the microphone. Fill in `household.md`.
+4. Open **Kitchen** from the desktop icon. The **Health** page shows anything left, such as pairing your phone.
+5. Enroll each person (see "Who is talking" above).
+6. Test without talking: `.\.venv\Scripts\python.exe -m kitchen say "we're out of oat milk"` then
    `... -m kitchen analyze`. (`analyze --dry-run` shows exactly what would be sent, and sends nothing.)
 
-Scheduled tasks created: Kitchen Capture (at login, auto-restarts), Kitchen Analyze (9:00, 13:00, 18:00),
-Kitchen Remind (every 15 min), Kitchen Train (Sundays 03:00). Logs: `%LOCALAPPDATA%\KitchenAssistant\kitchen.log`.
+Scheduled tasks created: Kitchen Capture (at sign-in), Kitchen Dashboard (at sign-in), Kitchen Analyze (9:00, 13:00,
+18:00), Kitchen Remind (every 15 min), Kitchen Watchdog (every 5 min), Kitchen Fridge (every 6 h), Kitchen Train
+(Sundays 03:00). Logs: `%LOCALAPPDATA%\KitchenAssistant\kitchen.log`.
+
+To update, run the newest KitchenSetup.exe over the top. Your lists, recipes, voices and what it learned live in
+`%LOCALAPPDATA%\KitchenAssistant` and are kept, as are `household.md` and `config.local.toml`. Uninstalling (Windows
+Settings > Apps) removes the program and its tasks but leaves that data folder.
+
+## Health check and watchdog
+
+- **Health page** (dashboard) and `kitchen doctor` check every part: Kitchen's Python and installed parts, the data
+  folder and disk space, the speech models, the API key (the full check asks Anthropic whether it works), the
+  listener, the microphone (the full check listens for 2 seconds and keeps nothing), the last suggestion check,
+  phone pairing, the dashboard, the background tasks, Ollama and TV sources. Each problem says what to do, and some
+  have a button right there (Restart listening, Save key). `kitchen doctor --quick` skips the mic and key tests.
+- **Watchdog** (every 5 minutes): if listening should be on but has stopped, it restarts it (at most 4 times an
+  hour, so a missing mic isn't hammered). If it's still off after 10 minutes, every phone gets one "Kitchen stopped
+  listening" message with the reason, a reminder at most every 6 hours, and "Kitchen is listening again" once it
+  recovers. It also starts the dashboard again if it isn't answering. These messages don't count toward the 3 a day.
+  Paused, away, and outside listening hours are left alone.
+- If the listener crashes, the reason (for example a microphone problem) is saved and shown on the Health page.
 
 ## Daily use
 

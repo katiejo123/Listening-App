@@ -177,7 +177,16 @@ def status(cfg: dict, con, now: float | None = None) -> dict:
         "google": bool(_g().accounts(con)),
         "now": now, "demo": bool(cfg.get("_demo")), "dry_run": bool(cfg["general"].get("dry_run")),
         "away_until": (lambda u: u if u > now else None)(_away_until(con)),
+        "health": _health_summary(cfg),
     }
+
+
+def _health_summary(cfg: dict) -> dict:
+    from .. import health
+
+    if cfg.get("_demo"):
+        return {"t": time.time() - 120, "fail": 0, "warn": 1, "first": ""}
+    return health.summary(cfg, running_dashboard=True)
 
 
 # ------------------------------------------------------------------------------------------ suggestions
@@ -735,6 +744,67 @@ def restart_listener() -> dict:
     if p.returncode != 0:
         raise ApiError("Could not restart the listener: " + (p.stderr.strip() or "unknown error"))
     return {"ok": True}
+
+
+# ------------------------------------------------------------------------------------------ Health
+def health_get(cfg: dict, con) -> dict:
+    """The watchdog's latest check (every 5 minutes), or a fresh quick check if there is none."""
+    from .. import health
+
+    if cfg.get("_demo"):
+        return _demo_health()
+    rep = health.load(cfg)
+    if rep is None or time.time() - rep["t"] > 15 * 60:
+        rep = health.run(cfg, con, deep=False, from_dashboard=True)
+    for r in rep["results"]:  # an older report may say the dashboard was down; it's answering this request
+        if r["id"] == "dashboard":
+            r.update(status="ok", detail="Running (you're looking at it).", fix="", action="")
+    worst = [r["status"] for r in rep["results"]]
+    rep["overall"] = "fail" if "fail" in worst else "warn" if "warn" in worst else "ok"
+    return rep
+
+
+def _demo_health() -> dict:
+    r = lambda i, n, st, d, f="", a="": {"id": i, "name": n, "status": st, "detail": d, "fix": f, "action": a}  # noqa: E731
+    res = [r("python", "Python", "ok", "Python 3.12.8, Kitchen's own copy."),
+           r("packages", "Installed parts", "ok", "All 9 parts load."),
+           r("storage", "Data folder", "ok", "C:\\Users\\you\\AppData\\Local\\KitchenAssistant (212 GB free)."),
+           r("models", "Speech models", "ok", "Downloaded and ready."),
+           r("key", "Anthropic API key", "ok", "Saved in Windows Credential Manager."),
+           r("listener", "Listening", "ok", "The listener is running and hearing the kitchen."),
+           r("analysis", "Suggestion checks", "ok", "Last check 2 hours ago."),
+           r("phone", "Phone notifications", "warn", "2 phone(s) paired, but none has checked in for 3 hours.",
+             "Open the Kitchen app on your phone. If it says it can't connect, check the address on the Phone page, "
+             "and that 'Allow background running' is on."),
+           r("dashboard", "Dashboard", "ok", "Running on this computer (port 8765)."),
+           r("tasks", "Background tasks", "ok", "All 5 are set up."),
+           r("ollama", "Local model (Ollama)", "skip", "Not in use yet. Claude does the thinking for now.")]
+    return {"t": time.time() - 120, "deep": False, "overall": "warn", "results": res, "demo": True}
+
+
+def health_run(cfg: dict, con, deep: bool) -> dict:
+    from .. import health
+
+    if cfg.get("_demo"):
+        return _demo_health()
+    return health.run(cfg, con, deep=deep, from_dashboard=True)
+
+
+def set_key(cfg: dict, key: str) -> dict:
+    key = (key or "").strip()
+    if cfg.get("_demo"):
+        raise ApiError("This is sample data; nothing is saved.")
+    if not key.startswith("sk-") or len(key) < 20 or any(c.isspace() for c in key):
+        raise ApiError("That doesn't look like an Anthropic API key. It starts with sk-ant-.")
+    from .. import config as C
+
+    try:
+        C.set_api_key(key)
+    except Exception as e:
+        raise ApiError("Couldn't save it to Windows Credential Manager: " + str(e)) from e
+    from .. import health
+
+    return health.check_key(cfg, deep=True)
 
 
 # ------------------------------------------------------------------------------------------ Google

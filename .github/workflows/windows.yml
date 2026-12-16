@@ -1,0 +1,105 @@
+name: Build and test the Windows installer
+
+# Builds KitchenSetup.exe, installs it on a clean Windows machine exactly as a person would (silently), checks the
+# result with `kitchen doctor`, runs the test suite on Windows, and publishes the installer as a download.
+on:
+  workflow_dispatch:
+  push:
+    paths-ignore:
+      - "android/**"
+      - ".github/workflows/android.yml"
+      - "**.md"
+
+permissions:
+  contents: write
+
+env:
+  UV_VERSION: "0.13.14"
+  UV_SHA256: "6590eab7ee7abf178b34ac8213e3b9ecff61c79c04a4f84cc381481cd0269113"
+
+jobs:
+  installer:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Get uv (bundled into the installer)
+        run: |
+          $zip = "$env:RUNNER_TEMP\uv.zip"
+          Invoke-WebRequest -UseBasicParsing "https://github.com/astral-sh/uv/releases/download/$env:UV_VERSION/uv-x86_64-pc-windows-msvc.zip" -OutFile $zip
+          if ((Get-FileHash -Algorithm SHA256 $zip).Hash.ToLower() -ne $env:UV_SHA256) { throw "uv checksum mismatch" }
+          New-Item -ItemType Directory -Force installer\bin | Out-Null
+          Expand-Archive $zip -DestinationPath "$env:RUNNER_TEMP\uv"
+          Copy-Item "$env:RUNNER_TEMP\uv\uv.exe" installer\bin\uv.exe
+
+      - name: Build KitchenSetup.exe
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress; if ($LASTEXITCODE) { throw "couldn't install Inno Setup" } }
+          & $iscc "/DAppVersion=0.2.${{ github.run_number }}" installer\kitchen.iss
+          if ($LASTEXITCODE) { throw "installer build failed" }
+          Get-Item dist\KitchenSetup.exe | Format-List Name, Length
+
+      - name: Install it, the way a person would (silent mode)
+        run: |
+          $p = Start-Process dist\KitchenSetup.exe -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/LOG=$env:RUNNER_TEMP\install.log" -Wait -PassThru
+          Write-Host "installer exit code: $($p.ExitCode)"
+          if ($p.ExitCode -ne 0) { throw "installer failed" }
+
+      - name: Health check of the installed copy
+        run: |
+          $app = "$env:LOCALAPPDATA\Programs\Kitchen"
+          foreach ($f in ".venv\Scripts\python.exe", ".venv\Scripts\pythonw.exe", ".venv\kitchen-ready", ".tools\uv.exe", "Kitchen.bat") {
+            if (-not (Test-Path "$app\$f")) { throw "missing after install: $f" }
+          }
+          & "$app\.venv\Scripts\python.exe" -m kitchen doctor --quick
+          $rep = & "$app\.venv\Scripts\python.exe" -m kitchen doctor --quick --json | ConvertFrom-Json
+          $by = @{}; $rep.results | ForEach-Object { $by[$_.id] = $_ }
+          foreach ($id in "python", "packages", "storage", "models", "tasks") {
+            if ($by[$id].status -ne "ok") { throw "$id is not ok after install: $($by[$id].detail)" }
+          }
+          Write-Host "Installed copy is healthy (a missing API key or phone is expected on a build machine)."
+          $global:LASTEXITCODE = 0
+
+      - name: Run the tests on Windows (with the installed Python)
+        run: |
+          $py = "$env:LOCALAPPDATA\Programs\Kitchen\.venv\Scripts\python.exe"
+          & "$env:LOCALAPPDATA\Programs\Kitchen\.tools\uv.exe" pip install --python $py pytest
+          & $py -m pytest -q tests
+          if ($LASTEXITCODE) { throw "tests failed" }
+
+      - name: Uninstall cleanly
+        run: |
+          $u = "$env:LOCALAPPDATA\Programs\Kitchen\unins000.exe"
+          Start-Process $u -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES" -Wait
+          Start-Sleep -Seconds 5
+          $left = Get-ScheduledTask -TaskName "Kitchen *" -ErrorAction SilentlyContinue
+          if ($left) { throw "scheduled tasks left behind: $($left.TaskName -join ', ')" }
+
+      - name: Keep the logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: install-logs
+          path: |
+            ${{ runner.temp }}\install.log
+            ~\AppData\Local\KitchenAssistant\kitchen.log
+          if-no-files-found: ignore
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: KitchenSetup
+          path: dist/KitchenSetup.exe
+
+      - name: Publish the installer as a download
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete laptop --yes --cleanup-tag 2>$null
+          $global:LASTEXITCODE = 0
+          gh release create laptop dist/KitchenSetup.exe --title "Kitchen for Windows" --notes "Download KitchenSetup.exe and double-click it. It brings its own Python, so whatever Python you have installed doesn't matter. Windows may say it protected your PC: click More info, then Run anyway."

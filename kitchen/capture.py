@@ -122,7 +122,7 @@ def run(cfg: dict) -> None:
 
     def _goodbye() -> None:
         try:
-            write_state(cfg, running=False)
+            write_state(cfg, running=False, error=read_state(cfg).get("error"))  # keep a crash reason for Health
             log_event(connect(cfg), "capture_end", "stopped")
         except Exception:
             pass

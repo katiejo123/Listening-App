@@ -25,6 +25,12 @@ def _setup_logging(cfg: dict) -> None:
         sh.setFormatter(logging.Formatter("%(levelname)s %(message)s"))
         root.addHandler(sh)
 
+    def hook(kind, value, tb):  # pythonw.exe has nowhere to print a crash, so make sure it reaches the log
+        logging.getLogger("kitchen").critical("crashed", exc_info=(kind, value, tb))
+        sys.__excepthook__(kind, value, tb)
+
+    sys.excepthook = hook
+
 
 def cmd_init(cfg, args):
     p = C.ROOT / "config.local.toml"
@@ -45,7 +51,16 @@ def cmd_init(cfg, args):
 def cmd_setkey(cfg, args):
     import getpass
 
-    key = getpass.getpass("Paste your Anthropic API key (input hidden): ").strip()
+    if args.optional and C.get_api_key():
+        print("Anthropic API key: already saved.")
+        return
+    prompt = ("Paste your Anthropic API key and press Enter (input is hidden).\n"
+              "No key yet? Just press Enter; you can add it later on the dashboard's Health page: ") if args.optional \
+        else "Paste your Anthropic API key (input hidden): "
+    key = getpass.getpass(prompt).strip()
+    if not key and args.optional:
+        print("Skipped. Add it later on the Health page.")
+        return
     if not key.startswith("sk-"):
         print("That does not look like an API key; nothing saved.")
         return 1
@@ -55,16 +70,36 @@ def cmd_setkey(cfg, args):
 
 def cmd_capture(cfg, args):
     from . import capture
+    from .state import write_state
 
-    capture.run(cfg)
+    try:
+        capture.run(cfg)
+    except KeyboardInterrupt:
+        raise
+    except BaseException as e:  # tell the Health page and the watchdog why, then exit so the task restarts it
+        msg = str(e).strip().splitlines()[0][:200] if str(e).strip() else ""
+        if "PortAudio" in type(e).__name__ or "sounddevice" in repr(type(e)) or "device" in msg.lower():
+            msg = "microphone problem: " + (msg or type(e).__name__)
+        write_state(cfg, running=False, error=msg or type(e).__name__)
+        logging.getLogger("kitchen.capture").exception("listener stopped")
+        raise
 
 
 def cmd_analyze(cfg, args):
     from . import analyze, feedback
 
+    from .db import kv_set
+
     con = connect(cfg)
-    feedback.sync(con, cfg)
-    print(json.dumps(analyze.run(con, cfg, dry_run=args.dry_run)))
+    try:
+        feedback.sync(con, cfg)
+        out = analyze.run(con, cfg, dry_run=args.dry_run)
+    except Exception as e:
+        kv_set(con, "last_analyze_error", f"{type(e).__name__}: {str(e)[:200]}")
+        raise
+    kv_set(con, "last_analyze", str(time.time()))
+    kv_set(con, "last_analyze_error", "")
+    print(json.dumps(out))
 
 
 def cmd_remind(cfg, args):
@@ -528,6 +563,30 @@ def cmd_ui(cfg, args):
     server.serve(loader, port=args.port or cfg["ui"]["port"], lan=args.lan, open_browser=args.open)
 
 
+def cmd_doctor(cfg, args):
+    from . import health
+
+    rep = health.run(cfg, connect(cfg), deep=not args.quick)
+    if args.json:
+        print(json.dumps(rep, indent=1))
+    else:
+        mark = {"ok": "  OK  ", "warn": " CHECK", "fail": "  FIX ", "skip": "  --  "}
+        for r in rep["results"]:
+            print(f"[{mark[r['status']]}] {r['name']}: {r['detail']}")
+            if r["fix"] and r["status"] in ("warn", "fail"):
+                print(f"          What to do: {r['fix']}")
+        print()
+        print({"ok": "Everything looks good.", "warn": "Working, with something worth a look above.",
+               "fail": "Something needs fixing; see FIX above."}[rep["overall"]])
+    return 1 if rep["overall"] == "fail" else 0
+
+
+def cmd_watchdog(cfg, args):
+    from . import watchdog
+
+    print(json.dumps(watchdog.tick(cfg, connect(cfg))))
+
+
 def cmd_warmup(cfg, args):
     from faster_whisper import WhisperModel
 
@@ -546,7 +605,15 @@ def main() -> int:
     _setup_logging(cfg)
     ap = argparse.ArgumentParser(prog="kitchen")
     sub = ap.add_subparsers(dest="cmd", required=True)
-    for name, fn in [("init", cmd_init), ("setkey", cmd_setkey), ("capture", cmd_capture), ("remind", cmd_remind),
+    p = sub.add_parser("setkey", help="save your Anthropic API key in Windows Credential Manager")
+    p.add_argument("--optional", action="store_true", help="skip if already saved; Enter skips")
+    p.set_defaults(fn=cmd_setkey)
+    p = sub.add_parser("doctor", help="check every part of Kitchen and say how to fix what's wrong")
+    p.add_argument("--quick", action="store_true", help="skip the microphone test and the Anthropic key test")
+    p.add_argument("--json", action="store_true")
+    p.set_defaults(fn=cmd_doctor)
+    sub.add_parser("watchdog", help="restart anything that stopped (run every 5 minutes by setup)").set_defaults(fn=cmd_watchdog)
+    for name, fn in [("init", cmd_init), ("capture", cmd_capture), ("remind", cmd_remind),
                      ("feedback", cmd_feedback), ("train", cmd_train), ("resume", cmd_resume),
                      ("status", cmd_status), ("purge", cmd_purge), ("warmup", cmd_warmup)]:
         sub.add_parser(name).set_defaults(fn=fn)

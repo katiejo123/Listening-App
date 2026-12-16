@@ -1,9 +1,9 @@
 @echo off
-rem Double-click to look around Kitchen with sample data. Needs Python 3.11 or newer, nothing else.
+rem Double-click to look around Kitchen with sample data. Nothing real is read or changed.
 cd /d "%~dp0"
-python -m kitchen ui --demo --open
-if errorlevel 1 (
-  echo.
-  echo That didn't start. Install Python 3.11 or newer from python.org (tick "Add python.exe to PATH") and try again.
+if exist ".venv\Scripts\python.exe" (
+  ".venv\Scripts\python.exe" -m kitchen ui --demo --open --port 8799
+) else (
+  echo Kitchen isn't set up yet. Double-click Kitchen first; the sample-data view works once setup has finished.
   pause
 )

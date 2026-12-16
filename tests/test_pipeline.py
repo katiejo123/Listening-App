@@ -1683,7 +1683,9 @@ def test_ticking_off_groceries_starts_the_clock_and_triggers_a_look(fr, monkeypa
     items[0]["done"] = True
     L.write(cfg, "grocery", items)  # ticked off however: file, dashboard or phone
     assert fridge.after_shopping(cfg, con, notifier, t0 + 600)["reason"] == "nothing new"  # still in the store
-    assert "JUST BOUGHT" in fridge._hints(con)
+    with monkeypatch.context() as m:  # _hints looks at the real clock; pin it to the test's day
+        m.setattr(time, "time", lambda: t0 + 600)
+        assert "JUST BOUGHT" in fridge._hints(con)
     monkeypatch.setattr(fridge, "default_vision", lambda cfg: Vision(claude=[reading(("yogurt", "full"))]))
     monkeypatch.setattr(fridge, "grab", grabber)
     r = fridge.after_shopping(cfg, con, notifier, t0 + 3600)
@@ -2177,6 +2179,7 @@ def test_away_mode_pauses_everything_and_moves_only_chosen_safe_devices(env, hom
     cfg["away"]["devices"] = ["porch light", "living room blinds", "front door"]                             # a lock can't be picked
     now = dt.datetime(2026, 12, 2, 19, 0).timestamp()
     assert away.tick(cfg, con, now) == []                                                                    # not away: does nothing
+    monkeypatch.setattr(time, "time", lambda: now)  # is_paused reads the real clock; pin it to the test's day
     away.start(cfg, con, now + 5 * 86400)
     assert capture.is_paused(cfg) and away.active(con, now)
     cfg["analysis"].update(notify_hours="00:00-23:59")
